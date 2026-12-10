@@ -5,17 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alt Text Checker</title>
 <style>
-  :root { --bg:#fff; --fg:#111; --muted:#666; --border:#ddd; --panel:#f6f6f7; --red:#c62828; --amber:#b26a00; --green:#2e7d32; --blue:#1d6fe0; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --muted:#999; --border:#333; --panel:#1b1b1d; --red:#ef5350; --amber:#ffb74d; --green:#66bb6a; --blue:#5b9bff; } }
+  :root { --bg:#fff; --fg:#111; --muted:#666; --border:#ddd; --panel:#f6f6f7; --red:#c62828; --amber:#b26a00; --green:#2e7d32; --blue:#1d6fe0; --over-bg:#fdecea; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --muted:#999; --border:#333; --panel:#1b1b1d; --red:#ef5350; --amber:#ffb74d; --green:#66bb6a; --blue:#5b9bff; --over-bg:#3a1c1c; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   main { max-width:900px; margin:0 auto; padding:32px 20px 60px; }
   h1 { margin:0 0 6px; font-size:28px; }
+  h2 { font-size:18px; margin:28px 0 6px; }
   p.sub { margin:0 0 24px; color:var(--muted); }
   textarea { width:100%; min-height:240px; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--fg); font:13px/1.5 ui-monospace,Menlo,Consolas,monospace; resize:vertical; }
+  input.url { width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--fg); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .hint, .note { margin:8px 0 0; color:var(--muted); font-size:14px; }
+  .note { margin:0 0 12px; }
+  .modes { display:flex; margin:0 0 12px; }
+  .modes button { border-radius:0; }
+  .modes button:first-child { border-radius:8px 0 0 8px; }
+  .modes button:last-child { border-radius:0 8px 8px 0; margin-left:-1px; }
+  .modes button.on { background:var(--blue); border-color:var(--blue); color:#fff; position:relative; }
   .btns { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 24px; }
   button { padding:9px 16px; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--fg); font-size:14px; cursor:pointer; }
   button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button:disabled { opacity:.6; cursor:default; }
   .stats { display:flex; flex-wrap:wrap; gap:12px; margin:12px 0 16px; }
   .stat { flex:1 1 150px; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
   .stat b { display:block; font-size:26px; }
@@ -24,10 +34,23 @@
   .msg.ok { color:var(--green); }
   .tablewrap { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
+  table.sizes { min-width:720px; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
   th { color:var(--muted); font-weight:600; }
-  td code { font:12px ui-monospace,Menlo,Consolas,monospace; word-break:break-all; }
+  td code, .addr { font:12px ui-monospace,Menlo,Consolas,monospace; word-break:break-all; }
+  a { color:var(--blue); }
   .missing { color:var(--red); font-weight:600; } .unused { color:var(--muted); } .empty, .weak { color:var(--amber); font-weight:600; }
+  .alt-ok { color:var(--green); font-weight:600; }
+  .thumb { width:64px; height:44px; object-fit:cover; border-radius:4px; background:var(--panel); border:1px solid var(--border); display:block; }
+  td.preview { width:76px; }
+  .nopreview { display:block; width:64px; color:var(--muted); font-size:11px; line-height:1.3; }
+  .reason { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+  .reason.over-reason { color:var(--red); font-weight:600; }
+  .size-over { color:var(--red); font-weight:700; }
+  .size-ok { color:var(--green); font-weight:600; }
+  .size-unknown { color:var(--amber); font-weight:700; }
+  .size-pending { color:var(--muted); }
+  tr.over td { background:var(--over-bg); }
   .help { margin-top:32px; color:var(--muted); font-size:14px; }
   .help p { margin:6px 0; }
 </style>
@@ -35,13 +58,23 @@
 <body>
 <main>
   <h1>Alt Text Checker</h1>
-  <p class="sub">Paste HTML, JSX or JSON (page builder data) code, hit Check, and see images with no alt, an empty alt, or a useless alt like “photo”. Everything runs in your browser; nothing is uploaded.</p>
-  <textarea id="code" spellcheck="false" placeholder="Paste your page or component code here"></textarea>
+  <p class="sub">Paste HTML, JSX or JSON, or a link to a public page. See images with no alt, an empty alt, or a useless alt like “photo”, and image files larger than 250 KB (250 × 1024 bytes).</p>
+  <div class="modes" role="tablist" aria-label="What to check">
+    <button type="button" class="mode on" id="mode-code" role="tab" aria-selected="true" aria-controls="panel-code">Paste code</button>
+    <button type="button" class="mode" id="mode-url" role="tab" aria-selected="false" aria-controls="panel-url">Page URL</button>
+  </div>
+  <div id="panel-code">
+    <textarea id="code" spellcheck="false" placeholder="Paste your page or component code here"></textarea>
+  </div>
+  <div id="panel-url" hidden>
+    <input class="url" id="pageurl" type="url" inputmode="url" spellcheck="false" placeholder="https://example.com/about" autocomplete="off">
+    <p class="hint">Use a public http or https page. Relative image links are resolved against that page. The check reads the HTML the server sends, before page scripts run.</p>
+  </div>
   <div class="btns">
-    <button class="primary" id="check">Check</button>
-    <button id="example">Load example</button>
-    <button id="csv" style="display:none">Download CSV</button>
-    <button id="clear">Clear</button>
+    <button class="primary" id="check" type="button">Check</button>
+    <button id="example" type="button">Load example</button>
+    <button id="csv" type="button" style="display:none">Download CSV</button>
+    <button id="clear" type="button">Clear</button>
   </div>
   <div id="out"></div>
   <div class="help">
@@ -49,103 +82,349 @@
     <p><b>Empty alt</b> means alt="". That is correct for a purely decorative image, but an image that carries meaning needs a description.</p>
     <p><b>JSON fields</b> like "alt_text", "image_alt_text" or "background_image_alt" are checked too. If the alt is empty but the image fields next to it (mobile, desktop, src, url) have a picture, it counts as a problem. If those are empty too, it is listed as an empty slot.</p>
     <p><b>Useless alt</b> means it holds a word like photo or image, or a file name. Describe what is in the picture instead.</p>
+    <p><b>Paste code</b> stays in your browser. Nothing you paste is uploaded.</p>
+    <p><b>Page URL</b> fetches that page’s HTML and checks the images in it. Relative src, srcset, and lazy-load addresses (data-src, data-srcset, data-lazy-src, data-original) are resolved against the page, so previews and links open the real file.</p>
+    <p><b>If a site blocks the read</b>, the request is retried through a public proxy (proxy.cors.dev, then allorigins.hexlet.app for page HTML). The proxy can see the address. Logged-in pages, and pages that only fill in images with JavaScript, will not come through.</p>
+    <p><b>File size</b> is read from the Content-Length header, or from the file itself when that header is missing. A direct read is tried first. If the image host blocks that, the same proxy is used. When the size cannot be read, the row says Size unavailable.</p>
+    <p><b>Over 250 KB</b> means larger than 250 × 1024 bytes (256,000 bytes). A file of exactly 250 KB is within the limit. When an image lists several files, the largest one is shown.</p>
   </div>
 </main>
+<script src="checker.js"></script>
 <script>
-const WEAK = ["image","img","photo","picture","pic","alt","banner","icon","logo","untitled","null","undefined","картинка","фото","изображение","зображення"];
-function lineOf(src, idx){ let n=1; for(let i=0;i<idx;i++) if(src.charCodeAt(i)===10) n++; return n; }
-function isWeak(a){ return WEAK.includes(a.toLowerCase()) || /\.(jpe?g|png|gif|webp|svg|avif)$/i.test(a) || /^(img|image|dsc|photo)[-_ ]?\d+/i.test(a); }
-function getAlt(tag){
-  const m = tag.match(/\salt\s*=\s*(\{\s*["'`]([^"'`]*)["'`]\s*\}|\{([^}]*)\}|"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if(!m) return /\salt(\s|\/?>|$)/i.test(tag) ? "" : null;
-  if(m[2]!==undefined) return m[2];
-  if(m[3]!==undefined) return "{"+m[3]+"}";
-  if(m[4]!==undefined) return m[4];
-  if(m[5]!==undefined) return m[5];
-  return m[6] || "";
-}
-function isAltKey(k){ return k.toLowerCase()==="alt" || /(^|[_-])alt([_-]|$)/i.test(k) || /^alt[A-Z]/.test(k) || /[a-z]Alt([A-Z]|$)/.test(k); }
-function enclosing(src, idx){
-  let d=0, s=-1, e=-1;
-  for(let i=idx;i>=0;i--){ const c=src[i]; if(c==="}") d++; else if(c==="{"){ if(d===0){ s=i; break; } d--; } }
-  if(s<0) return "";
-  d=0;
-  for(let i=s+1;i<src.length;i++){ const c=src[i]; if(c==="{") d++; else if(c==="}"){ if(d===0){ e=i; break; } d--; } }
-  return e<0 ? "" : src.slice(s, e+1);
-}
-const IMGKEY = /"(mobile|desktop|retina|tablet|src|url|image|image_url|imageUrl|imageSrc|img|href)"\s*:\s*"((?:[^"\\]|\\.)*)"/gi;
-function imageState(obj){
-  let found=false, filled=false, m; IMGKEY.lastIndex=0;
-  while((m=IMGKEY.exec(obj))!==null){ found=true; if(m[2].trim()!=="") filled=true; }
-  return !found ? "unknown" : (filled ? "has" : "none");
-}
-function check(src){
-  const issues=[], unused=[]; let total=0, m;
-  const re=/<(img|Image|area)\b[^>]*>|<input\b[^>]*type\s*=\s*["']?image["']?[^>]*>/gi;
-  while((m=re.exec(src))!==null){
-    total++;
-    const tag=m[0], line=lineOf(src,m.index), alt=getAlt(tag);
-    if(alt===null){ issues.push({line,kind:"missing",tag,alt:""}); continue; }
-    const a=alt.trim();
-    if(a===""){ issues.push({line,kind:"empty",tag,alt:""}); continue; }
-    if(isWeak(a)) issues.push({line,kind:"weak",tag,alt:a});
-  }
-  const re2=/"([A-Za-z0-9_\-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  while((m=re2.exec(src))!==null){
-    if(!isAltKey(m[1])) continue;
-    total++;
-    const line=lineOf(src,m.index), tag=m[0], a=m[2].trim();
-    if(a!=="" && !isWeak(a)) continue;
-    const st=imageState(enclosing(src,m.index));
-    if(a===""){
-      if(st==="none") unused.push({line,kind:"unused",tag,alt:""});
-      else issues.push({line,kind:"empty",tag,alt:""});
-    } else issues.push({line,kind:"weak",tag,alt:a});
-  }
-  issues.sort((x,y)=>x.line-y.line); unused.sort((x,y)=>x.line-y.line);
-  return {issues,unused,total};
-}
-
-
 const LABEL = { missing:"Missing alt", empty:"Empty alt", weak:"Useless alt", unused:"Empty slot" };
+const ALT_SHORT = { missing:"Missing alt", empty:"Empty alt", weak:"Useless alt", ok:"OK" };
 const SAMPLE = `<img src="hero.jpg">
 <img src="logo.png" alt="">
 <img src="team.jpg" alt="photo">
 <img src="cat.jpg" alt="Ginger cat sleeping on a windowsill">
 {"background": {"background_image_alt": "", "desktop": "/img/bg.jpg"}}`;
+const SAMPLE_URL = "https://example.com/";
+const MAX_UNIQUE = 80;
+let mode = "code";
+let runToken = 0;
+let runAbort = null;
 let lastIssues = [];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const short = t => t.length>140 ? t.slice(0,140)+"…" : t;
 const rowsHtml = list => list.map(i=>`<tr><td>${i.line}</td><td class="${i.kind}">${LABEL[i.kind]}${i.kind==="weak"?`: “${esc(i.alt)}”`:""}</td><td><code>${esc(short(i.tag))}</code></td></tr>`).join("");
 const table = list => `<div class="tablewrap"><table><thead><tr><th>Line</th><th>Issue</th><th>Code</th></tr></thead><tbody>${rowsHtml(list)}</tbody></table></div>`;
-function render(src){
-  const out=document.getElementById("out"), csvBtn=document.getElementById("csv");
-  if(!src.trim()){ out.innerHTML=""; csvBtn.style.display="none"; lastIssues=[]; return; }
-  const {issues,unused,total}=check(src); lastIssues=issues.concat(unused);
-  csvBtn.style.display = lastIssues.length ? "" : "none";
-  if(total===0){ out.innerHTML='<div class="msg">No images or alt fields found: no img tags and no JSON keys like "alt", "alt_text" or "image_alt".</div>'; return; }
-  const c=k=>issues.filter(i=>i.kind===k).length;
+
+function setMode(next){
+  mode = next;
+  const code = next === "code";
+  document.getElementById("panel-code").hidden = !code;
+  document.getElementById("panel-url").hidden = code;
+  document.getElementById("mode-code").classList.toggle("on", code);
+  document.getElementById("mode-url").classList.toggle("on", !code);
+  document.getElementById("mode-code").setAttribute("aria-selected", code ? "true" : "false");
+  document.getElementById("mode-url").setAttribute("aria-selected", code ? "false" : "true");
+  resetOutput();
+}
+function resetOutput(){
+  runToken++;
+  if(runAbort) runAbort.abort();
+  document.getElementById("out").innerHTML = "";
+  document.getElementById("csv").style.display = "none";
+  lastIssues = [];
+  const btn = document.getElementById("check");
+  btn.disabled = false;
+  btn.textContent = "Check";
+}
+function showMsg(text){
+  document.getElementById("out").innerHTML = `<div class="msg">${esc(text)}</div>`;
+  document.getElementById("csv").style.display = "none";
+  lastIssues = [];
+}
+function previewSrc(url){
+  if(!url || !AltChecker.isDisplayUrl(url)) return "";
+  if(/^data:/i.test(url)) return url.length > 100000 ? "" : url;
+  if(location.protocol === "https:" && url.startsWith("http://")) return AltChecker.proxyUrl(url);
+  return url;
+}
+function addressHtml(url, raw){
+  if(url && /^data:/i.test(url)) return "Inline image";
+  if(url && AltChecker.isDisplayUrl(url)) return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+  if(raw) return esc(raw);
+  return "—";
+}
+function sizeCell(row){
+  if(row.pending) return `<span class="size-pending">Checking…</span>`;
+  if(row.status === "over"){
+    const label = row.bytes == null ? "Larger than 6 MB" : AltChecker.formatSize(row.bytes);
+    return `<span class="size-over">${esc(label)}</span>${row.reason ? `<span class="reason over-reason">${esc(row.reason)}</span>` : ""}`;
+  }
+  if(row.status === "unknown"){
+    const label = row.bytes == null ? "Size unavailable" : AltChecker.formatSize(row.bytes);
+    return `<span class="size-unknown">${esc(label)}</span>${row.reason ? `<span class="reason">${esc(row.reason)}</span>` : ""}`;
+  }
+  return `<span class="size-ok">${esc(AltChecker.formatSize(row.bytes))}</span>${row.reason ? `<span class="reason">${esc(row.reason)}</span>` : ""}`;
+}
+function thumbHtml(url){
+  const src = previewSrc(url);
+  if(!src) return `<span class="nopreview">No preview</span>`;
+  return `<img class="thumb" alt="" width="64" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">`;
+}
+function sizeSummary(rows){
+  const counted = rows.filter(r => r.status !== "skip");
+  const over = counted.filter(r => r.status === "over").length;
+  const ok = counted.filter(r => r.status === "ok").length;
+  const unknown = counted.filter(r => r.status === "unknown").length;
+  return { over, ok, unknown, total: counted.length };
+}
+function summaryHtml(summary){
+  if(!summary.total) return `<p class="note">No image files to measure.</p>`;
+  if(!summary.over && !summary.unknown){
+    const text = summary.total === 1 ? "The image is 250 KB or smaller." : `All ${summary.total} images are 250 KB or smaller.`;
+    return `<div class="msg ok">${text}</div>`;
+  }
+  const cards = [];
+  if(summary.over) cards.push(`<div class="stat red"><b>${summary.over}</b>Over 250 KB</div>`);
+  if(summary.ok) cards.push(`<div class="stat"><b>${summary.ok}</b>250 KB or smaller</div>`);
+  if(summary.unknown) cards.push(`<div class="stat amber"><b>${summary.unknown}</b>Size unavailable</div>`);
+  let note = "";
+  if(!summary.over && summary.unknown){
+    note = `<p class="note">No measured image is over 250 KB. Size unavailable for ${summary.unknown} of ${summary.total}, so this is not a clean pass.</p>`;
+  }
+  return `<div class="stats">${cards.join("")}</div>${note}`;
+}
+function describeRow(image, base){
+  const info = AltChecker.targetsForImage(image, base);
+  if(info.skip) return { status:"skip", image, info, pending:false };
+  if(!info.targets.length){
+    return {
+      status:"unknown", image, info, pending:false, bytes:null,
+      reason: AltChecker.targetReason(info.fallback),
+      previewUrl:"",
+      addressUrl:"",
+      raw: info.fallback && info.fallback.raw || ""
+    };
+  }
+    const needsNetwork = info.targets.some(t => t.kind === "absolute");
+  return {
+    status: "pending",
+    image, info, pending: needsNetwork, bytes:null, reason:null,
+    previewUrl: info.preview && info.preview.url || "",
+    addressUrl: info.preview && info.preview.url || "",
+    raw:""
+  };
+}
+function settleRow(row, cache, capped){
+  const info = row.info;
+  if(row.status === "skip" || !info.targets.length) return row;
+  const results = info.targets.map(target => {
+    if(target.capped) return { target, result:{ bytes:null, error:"Not measured (too many images at once)." } };
+    if(target.kind === "data"){
+      const bytes = AltChecker.dataUrlSize(target.url);
+      return { target, result: bytes == null ? { bytes:null, error:"Could not read that inline image" } : { bytes, error:null } };
+    }
+    return { target, result: cache.get(target.url) || { bytes:null, error: capped.has(target.url) ? "Not measured (too many images at once)." : "Could not fetch" } };
+  });
+  let bytes = null, url = null, overLimit = false, failed = 0, measured = 0;
+  results.forEach(item => {
+    if(item.result.overLimit) overLimit = true;
+    if(item.result.bytes == null){ if(!item.result.overLimit) failed++; }
+    else {
+      measured++;
+      if(bytes == null || item.result.bytes > bytes){ bytes = item.result.bytes; url = item.target.url; }
+    }
+  });
+  const preview = (info.preview && info.preview.url) || url || "";
+  row.previewUrl = preview;
+  row.addressUrl = url || preview;
+  row.bytes = bytes;
+  row.pending = false;
+  if(overLimit && (bytes == null || bytes <= AltChecker.SIZE_LIMIT)){
+    row.status = "over";
+    row.reason = "Over 250 KB";
+    row.bytes = null;
+    row.overLimit = true;
+    return row;
+  }
+  if(bytes == null){
+    row.status = "unknown";
+    const found = results.find(item => item.result && item.result.error);
+    row.reason = found ? found.result.error : "Could not fetch";
+    return row;
+  }
+  if(bytes > AltChecker.SIZE_LIMIT || overLimit){
+    row.status = "over";
+    row.reason = results.length > 1 ? `Over 250 KB · largest of ${results.length} files` : "Over 250 KB";
+    return row;
+  }
+  if(failed){
+    row.status = "unknown";
+    row.reason = `Size unavailable for ${failed} of ${results.length} files`;
+    return row;
+  }
+  row.status = "ok";
+  row.reason = results.length > 1 ? `Largest of ${results.length} files` : "";
+  return row;
+}
+function rowHtml(row, index){
+  if(row.status === "skip") return "";
+  const alt = ALT_SHORT[row.image.altKind] || "";
+  const altClass = row.image.altKind === "ok" ? "alt-ok" : row.image.altKind;
+  return `<tr id="size-${index}" class="${row.status === "over" ? "over" : ""}" data-status="${esc(row.status)}"${row.bytes == null ? "" : ` data-bytes="${row.bytes}"`}>
+    <td class="preview">${thumbHtml(row.previewUrl)}</td>
+    <td>${row.image.line}</td>
+    <td class="${altClass}">${esc(alt)}</td>
+    <td class="sizecell">${sizeCell(row)}</td>
+    <td class="addr">${addressHtml(row.addressUrl, row.raw)}</td>
+  </tr>`;
+}
+function paintSizeRow(row, index){
+  const tr = document.getElementById("size-" + index);
+  if(!tr) return;
+  tr.className = row.status === "over" ? "over" : "";
+  tr.setAttribute("data-status", row.status);
+  if(row.bytes == null) tr.removeAttribute("data-bytes");
+  else tr.setAttribute("data-bytes", String(row.bytes));
+  tr.cells[0].innerHTML = thumbHtml(row.previewUrl);
+  tr.cells[3].innerHTML = sizeCell(row);
+  tr.cells[4].innerHTML = addressHtml(row.addressUrl, row.raw);
+}
+function altHtml(result){
+  const {issues, unused, total} = result;
   let html = `<p>Alt spots found: ${total}. Problems: ${issues.length}.${unused.length?` Empty slots with no image: ${unused.length}.`:""}</p>`;
   if(!issues.length) html += `<div class="msg ok">No real problems: every image has a proper alt.</div>`;
-  else html += `<div class="stats">
-    <div class="stat red"><b>${c("missing")}</b>Missing alt</div>
-    <div class="stat amber"><b>${c("empty")}</b>Empty alt</div>
-    <div class="stat amber"><b>${c("weak")}</b>Useless alt</div>
-  </div>` + table(issues);
+  else {
+    const c = k => issues.filter(i => i.kind === k).length;
+    html += `<div class="stats">
+      <div class="stat red"><b>${c("missing")}</b>Missing alt</div>
+      <div class="stat amber"><b>${c("empty")}</b>Empty alt</div>
+      <div class="stat amber"><b>${c("weak")}</b>Useless alt</div>
+    </div>` + table(issues);
+  }
   if(unused.length) html += `<h3 style="margin:28px 0 4px;font-size:17px">Empty slots (probably fine)</h3><p style="margin:0 0 8px;color:var(--muted);font-size:14px">The alt is empty, but the image fields next to it are empty too, so no picture is shown there.</p>` + table(unused);
-  out.innerHTML = html;
+  return html;
+}
+async function paint(src, base, note, token, signal){
+  const out = document.getElementById("out");
+  const csvBtn = document.getElementById("csv");
+  const result = AltChecker.check(src);
+  lastIssues = result.issues.concat(result.unused);
+  csvBtn.style.display = lastIssues.length ? "" : "none";
+  const noteHtml = note ? `<p class="note">${esc(note)}</p>` : "";
+  if(result.total === 0){
+    out.innerHTML = noteHtml + '<div class="msg">No images or alt fields found: no img tags and no JSON keys like "alt", "alt_text" or "image_alt".</div>';
+    return;
+  }
+  const rows = result.images.map(image => describeRow(image, base));
+  const cache = new Map();
+  const capped = new Set();
+  const queue = [];
+  const seen = new Set();
+  rows.forEach(row => {
+    if(!row.info || !row.info.targets) return;
+    row.info.targets.forEach(target => {
+      if(target.kind !== "absolute") return;
+      if(seen.has(target.url)) return;
+      if(seen.size >= MAX_UNIQUE){ capped.add(target.url); target.capped = true; return; }
+      seen.add(target.url);
+      queue.push(target.url);
+    });
+  });
+  rows.forEach(row => { if(!row.pending) settleRow(row, cache, capped); });
+  const body = rows.map((row, i) => rowHtml(row, i)).join("");
+  const sizeTable = body.trim() ? `<div class="tablewrap"><table class="sizes"><thead><tr><th>Preview</th><th>Line</th><th>Alt</th><th>Size</th><th>Address</th></tr></thead><tbody>${body}</tbody></table></div>` : "";
+  out.innerHTML = noteHtml + `<h2>Alt text</h2>` + altHtml(result) + `<h2>File size</h2>
+    <p class="note">Limit is 250 KB (250 × 1024 bytes). Each row uses the largest file for that image.</p>
+    <div id="size-summary">${queue.length ? `<div class="msg">Checking file sizes… 0 of ${queue.length}</div>` : summaryHtml(sizeSummary(rows))}</div>
+    ${sizeTable}`;
+  if(!queue.length || token !== runToken) return;
+  let done = 0;
+  async function worker(){
+    while(queue.length && token === runToken){
+      const url = queue.shift();
+      const measured = await AltChecker.measureUrl(url, fetch, signal);
+      if(token !== runToken) return;
+      cache.set(url, measured);
+      done++;
+      const summary = document.getElementById("size-summary");
+      if(summary) summary.innerHTML = `<div class="msg">Checking file sizes… ${done} of ${seen.size}</div>`;
+      rows.forEach((row, index) => {
+        if(!row.pending || !row.info.targets) return;
+        const ready = row.info.targets.every(target => target.kind !== "absolute" || target.capped || cache.has(target.url));
+        if(!ready) return;
+        settleRow(row, cache, capped);
+        paintSizeRow(row, index);
+      });
+    }
+  }
+  const workers = Math.min(4, queue.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  if(token !== runToken) return;
+  const summary = document.getElementById("size-summary");
+  if(summary) summary.innerHTML = summaryHtml(sizeSummary(rows));
+}
+async function run(){
+  const token = ++runToken;
+  if(runAbort) runAbort.abort();
+  runAbort = new AbortController();
+  const signal = runAbort.signal;
+  const btn = document.getElementById("check");
+  btn.disabled = true;
+  try {
+    if(mode === "url"){
+      const parsed = AltChecker.parsePageUrl(document.getElementById("pageurl").value);
+      if(parsed.error){ showMsg(parsed.error); return; }
+      btn.textContent = "Fetching…";
+      const page = await AltChecker.fetchPage(parsed.url, fetch, signal);
+      if(token !== runToken || page.aborted) return;
+      if(page.error){ showMsg(page.error); return; }
+      btn.textContent = "Checking…";
+      const base = AltChecker.findBaseHref(page.html, page.finalUrl || parsed.url);
+      const note = page.via === "proxy" ? "Page loaded through a public proxy because this site does not let other websites read it directly. The proxy sees the address you entered." : "";
+      await paint(page.html, base, note, token, signal);
+    } else {
+      const src = document.getElementById("code").value;
+      if(!src.trim()){ resetOutput(); return; }
+      btn.textContent = "Checking…";
+      await paint(src, null, "", token, signal);
+    }
+  } catch (e) {
+    if(token === runToken && !(signal && signal.aborted)) showMsg("Something went wrong while checking. Try again.");
+  } finally {
+    if(token === runToken){
+      btn.disabled = false;
+      btn.textContent = "Check";
+    }
+  }
 }
 function downloadCSV(){
-  const q=s=>'"'+String(s).replace(/"/g,'""')+'"';
-  const rows=[["Line","Issue","Alt","Code"]].concat(lastIssues.map(i=>[i.line,LABEL[i.kind],i.alt,i.tag]));
-  const blob=new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});
-  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="alt-text-report.csv"; a.click();
+  const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+  const rows = [["Line","Issue","Alt","Code"]].concat(lastIssues.map(i => [i.line, LABEL[i.kind], i.alt, i.tag]));
+  const blob = new Blob(["\ufeff" + rows.map(r => r.map(q).join(",")).join("\n")], { type:"text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "alt-text-report.csv";
+  a.click();
 }
-const ta=document.getElementById("code");
-document.getElementById("check").onclick=()=>render(ta.value);
-document.getElementById("example").onclick=()=>{ ta.value=SAMPLE; render(SAMPLE); };
-document.getElementById("clear").onclick=()=>{ ta.value=""; render(""); };
-document.getElementById("csv").onclick=downloadCSV;
+document.getElementById("out").addEventListener("error", function (e) {
+  const img = e.target;
+  if(!img || !img.classList || !img.classList.contains("thumb")) return;
+  const span = document.createElement("span");
+  span.className = "nopreview";
+  span.textContent = "No preview";
+  img.replaceWith(span);
+}, true);
+document.getElementById("mode-code").onclick = () => { if(mode !== "code") setMode("code"); };
+document.getElementById("mode-url").onclick = () => { if(mode !== "url") setMode("url"); };
+document.getElementById("check").onclick = () => run();
+document.getElementById("example").onclick = () => {
+  if(mode === "url"){ document.getElementById("pageurl").value = SAMPLE_URL; }
+  else document.getElementById("code").value = SAMPLE;
+  run();
+};
+document.getElementById("clear").onclick = () => {
+  if(mode === "url") document.getElementById("pageurl").value = "";
+  else document.getElementById("code").value = "";
+  resetOutput();
+};
+document.getElementById("csv").onclick = downloadCSV;
+document.getElementById("pageurl").addEventListener("keydown", function (e) {
+  if(e.key === "Enter"){ e.preventDefault(); run(); }
+});
 </script>
 </body>
 </html>
